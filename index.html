@@ -1,0 +1,1902 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MELSOFT GX Works2 - Ladder Diagram Editor & Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #d4d0c8;
+            user-select: none;
+            overflow: hidden;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Classic Windows / GX Works2 Styling */
+        .gx-panel {
+            background-color: #ece9d8;
+            border: 1px solid #808080;
+            box-shadow: inset 1px 1px 0px #ffffff, inset -1px -1px 0px #808080;
+        }
+        .gx-btn {
+            background-color: #ece9d8;
+            border: 1px solid #aca899;
+            box-shadow: inset 1px 1px 0px #ffffff, inset -1px -1px 0px #716f64;
+            transition: all 0.05s;
+        }
+        .gx-btn:hover:not(:disabled) {
+            background-color: #f5f3ea;
+            border-color: #003c74;
+        }
+        .gx-btn:active:not(:disabled), .gx-btn.active {
+            background-color: #dcd8c8;
+            box-shadow: inset 1px 1px 1px #716f64;
+            border-color: #003c74;
+        }
+        .gx-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        /* Ladder Grid Cells */
+        .ladder-grid {
+            display: grid;
+            grid-template-columns: 46px repeat(9, minmax(76px, 1fr)) 104px;
+        }
+        .ladder-cell {
+            height: 68px;
+            border-right: 1px dashed #cbd5e1;
+            border-bottom: 1px dashed #cbd5e1;
+            position: relative;
+            cursor: pointer;
+        }
+        .ladder-cell:hover {
+            background-color: rgba(59, 130, 246, 0.08);
+        }
+        .ladder-cell.selected {
+            outline: 2px solid #2563eb;
+            outline-offset: -2px;
+            background-color: rgba(37, 99, 235, 0.12);
+            z-index: 10;
+        }
+        .sim-mode .ladder-cell.selected {
+            outline: 2px solid #0284c7;
+            background-color: rgba(2, 132, 199, 0.08);
+        }
+        /* Unconverted Gray Background (Authentic GX Works2 Behavior) */
+        .unconverted-bg {
+            background-color: #e2e8f0 !important;
+        }
+        .converted-bg {
+            background-color: #ffffff !important;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 9px;
+            height: 9px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #e5e5e5;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #b0b0b0;
+            border: 1px solid #808080;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col text-xs text-slate-800">
+
+    <!-- Top Menu Bar (GX Works2 Style) -->
+    <header class="bg-[#003366] text-white px-3 py-1 flex items-center justify-between shadow-sm shrink-0">
+        <div class="flex items-center gap-2">
+            <span class="bg-red-600 text-white font-bold px-1.5 py-0.5 rounded text-[10px] tracking-wider">MELSOFT</span>
+            <h1 class="font-semibold text-xs sm:text-sm tracking-tight">GX Works2 - [MAIN : Ladder Diagram]</h1>
+        </div>
+        <div class="flex items-center gap-2 text-[11px]">
+            <span id="convertStatusBadge" class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold">Converted</span>
+            <span id="modeBadge" class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold">WRITE MODE (F2)</span>
+            <span class="hidden md:inline text-slate-300">FX3U / FX3UC</span>
+        </div>
+    </header>
+
+    <!-- Menu Strip (Project / Edit / Compile / Online) -->
+    <div class="gx-panel px-2 py-1 flex flex-wrap items-center gap-1 border-b border-slate-400 text-[11px] shrink-0">
+        <button onclick="clearWorkspace()" class="gx-btn px-2 py-0.5 rounded flex items-center gap-1" title="สร้างโปรเจกต์ใหม่">
+            <span>📄</span> <span>New</span>
+        </button>
+        <button onclick="exportProjectFile()" class="gx-btn px-2 py-0.5 rounded flex items-center gap-1" title="บันทึกโปรเจกต์ลงเครื่อง">
+            <span>💾</span> <span>Save</span>
+        </button>
+        <label class="gx-btn px-2 py-0.5 rounded flex items-center gap-1 cursor-pointer" title="เปิดไฟล์โปรเจกต์">
+            <span>📂</span> <span>Open</span>
+            <input type="file" id="fileLoader" accept=".json,.gxw" class="hidden" onchange="importProjectFile(event)">
+        </label>
+
+        <span class="h-4 w-[1px] bg-slate-400 mx-0.5"></span>
+
+        <button onclick="undoAction()" id="btnUndo" class="gx-btn px-2 py-0.5 rounded" title="ย้อนกลับ (Ctrl+Z)">↩ Undo</button>
+        <button onclick="copyCell()" id="btnCopy" class="gx-btn px-2 py-0.5 rounded" title="คัดลอกช่อง (Ctrl+C)">📋 Copy</button>
+        <button onclick="pasteCell()" id="btnPaste" class="gx-btn px-2 py-0.5 rounded" title="วางช่อง (Ctrl+V)">📌 Paste</button>
+        <button onclick="insertRowAtCursor()" id="btnInsertRow" class="gx-btn px-2 py-0.5 rounded" title="แทรกบรรทัดใหม่ (Shift+Ins)">➕ แทรกบรรทัด</button>
+        <button onclick="deleteRowAtCursor()" id="btnDeleteRow" class="gx-btn px-2 py-0.5 rounded text-rose-700" title="ลบบรรทัดที่เลือก (Shift+Del)">➖ ลบบรรทัด</button>
+
+        <span class="h-4 w-[1px] bg-slate-400 mx-0.5"></span>
+
+        <button onclick="toggleCommentDisplay()" id="btnToggleComments" class="gx-btn px-2 py-0.5 rounded active" title="แสดง/ซ่อนคำอธิบายอุปกรณ์ (Ctrl+F5)">
+            💬 Comment: ON
+        </button>
+        <button onclick="openDeviceCommentModal()" class="gx-btn px-2 py-0.5 rounded" title="แก้ไขคำอธิบายอุปกรณ์">
+            🏷️ ตั้งชื่ออุปกรณ์
+        </button>
+
+        <!-- Mode Switcher & Convert / Simulation Buttons -->
+        <div class="flex items-center gap-1.5 ml-auto">
+            <button id="btnConvertOnly" onclick="convertLadder()" class="gx-btn px-2.5 py-0.5 rounded font-semibold text-blue-900 border-blue-400" title="คอมไพล์ตรวจสอบโค้ด (F4)">
+                🔨 Convert (F4)
+            </button>
+            <button id="btnStartSim" onclick="startSimulation()" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1 rounded shadow-sm flex items-center gap-1 transition" title="แปลงโค้ดและเริ่มจำลอง PLC (Ctrl+F4)">
+                <span>▶️</span>
+                <span>Convert + Start Simulation</span>
+            </button>
+            <button id="btnStopSim" onclick="stopSimulation()" class="hidden bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1 rounded shadow-sm flex items-center gap-1 transition" title="กลับสู่โหมดเขียนโปรแกรม (F2)">
+                <span>✏️</span>
+                <span>หยุดจำลอง / Edit Mode (F2)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Ladder Instruction Toolbar (F5 - F9 & Special Instructions) -->
+    <div id="instructionToolbar" class="gx-panel px-2 py-1 flex flex-wrap items-center gap-1 border-b border-slate-400 shrink-0">
+        <button onclick="placeElement('NO')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-slate-800 flex flex-col items-center leading-none" title="Normally Open Contact (F5)">
+            <span class="text-[11px]">─┤ ├─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">LD (F5)</span>
+        </button>
+        <button onclick="placeElement('NC')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-slate-800 flex flex-col items-center leading-none" title="Normally Closed Contact (F6)">
+            <span class="text-[11px]">─┤/├─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">LDI (F6)</span>
+        </button>
+        <button onclick="placeElement('LDP')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-teal-800 flex flex-col items-center leading-none" title="Rising Edge Pulse Contact (Shift+F5)">
+            <span class="text-[11px]">─┤↑├─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">LDP</span>
+        </button>
+        <button onclick="placeElement('LDF')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-teal-800 flex flex-col items-center leading-none" title="Falling Edge Pulse Contact (Shift+F6)">
+            <span class="text-[11px]">─┤↓├─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">LDF</span>
+        </button>
+        <button onclick="placeElement('HLINE')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-slate-800 flex flex-col items-center leading-none" title="Horizontal Line (F9)">
+            <span class="text-[11px]">────</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">เส้นตรง (F9)</span>
+        </button>
+        <button onclick="toggleBranchDown()" class="gx-btn px-2 py-1 rounded font-mono font-bold text-slate-800 flex flex-col items-center leading-none" title="Vertical Branch Line (Ctrl+F9)">
+            <span class="text-[11px]">─┬─ / │</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">เส้นขนาน</span>
+        </button>
+
+        <span class="h-6 w-[1px] bg-slate-400 mx-0.5"></span>
+
+        <button onclick="placeElement('OUT')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-blue-800 flex flex-col items-center leading-none" title="Output Coil (F7)">
+            <span class="text-[11px]">─( )─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">OUT (F7)</span>
+        </button>
+        <button onclick="placeElement('SET')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-emerald-800 flex flex-col items-center leading-none" title="Set Latch Coil">
+            <span class="text-[11px]">─(SET)─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">SET</span>
+        </button>
+        <button onclick="placeElement('RST')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-rose-800 flex flex-col items-center leading-none" title="Reset Coil">
+            <span class="text-[11px]">─(RST)─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">RST</span>
+        </button>
+        <button onclick="placeElement('PLS')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-sky-800 flex flex-col items-center leading-none" title="Rising Edge Coil (PLS)">
+            <span class="text-[11px]">─(PLS)─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">PLS</span>
+        </button>
+        <button onclick="placeElement('PLF')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-sky-800 flex flex-col items-center leading-none" title="Falling Edge Coil (PLF)">
+            <span class="text-[11px]">─(PLF)─</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">PLF</span>
+        </button>
+        <button onclick="placeElement('TMR')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-purple-800 flex flex-col items-center leading-none" title="Timer Instruction (F8)">
+            <span class="text-[11px]">[TMR]</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">Timer (F8)</span>
+        </button>
+        <button onclick="placeElement('CNT')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-amber-800 flex flex-col items-center leading-none" title="Counter Instruction">
+            <span class="text-[11px]">[CNT]</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">Counter</span>
+        </button>
+        <button onclick="placeElement('CMP')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-cyan-800 flex flex-col items-center leading-none" title="Compare Instruction ([= D0 K5], [> D0 D1])">
+            <span class="text-[11px]">[= D K]</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">เปรียบเทียบ</span>
+        </button>
+        <button onclick="placeElement('MOV')" class="gx-btn px-2 py-1 rounded font-mono font-bold text-indigo-800 flex flex-col items-center leading-none" title="Data Move / Math ([MOV], [ADD], [SUB], [MUL], [DIV], [INC], [DEC])">
+            <span class="text-[11px]">[MOV / MATH]</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">คำนวณ/ย้ายค่า</span>
+        </button>
+        <button onclick="deleteSelected()" class="gx-btn px-2 py-1 rounded font-bold text-red-600 flex flex-col items-center leading-none" title="Delete Cell (Del)">
+            <span class="text-[11px]">✖ ลบช่อง</span>
+            <span class="text-[9px] text-slate-500 mt-0.5">Del</span>
+        </button>
+    </div>
+
+    <!-- Main Workspace Area -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- Left Navigation Tree (GX Works2 Project Tree) -->
+        <aside class="hidden lg:flex flex-col w-48 gx-panel border-r border-slate-400 p-2 text-[11px] shrink-0 overflow-y-auto">
+            <div class="font-bold text-slate-700 pb-1 mb-1 border-b border-slate-300 flex items-center justify-between">
+                <span>Navigation</span>
+                <span class="text-[10px] text-slate-500">FX3U</span>
+            </div>
+            <ul class="space-y-1 text-slate-700">
+                <li class="font-semibold flex items-center gap-1">📁 Project</li>
+                <li class="pl-3 flex items-center gap-1 text-slate-600">📄 Parameter</li>
+                <li class="pl-3 font-semibold flex items-center gap-1">📁 Program</li>
+                <li class="pl-6 bg-blue-100 text-blue-900 font-semibold px-1 py-0.5 rounded flex items-center gap-1">⚡ MAIN (Ladder)</li>
+                <li class="pl-3 flex items-center gap-1 text-slate-600">🏷️ Device Comment</li>
+                <li class="pl-3 flex items-center gap-1 text-slate-600">📊 Device Memory</li>
+            </ul>
+
+            <div class="mt-3 pt-2 border-t border-slate-300">
+                <div class="font-bold text-slate-700 mb-1">คีย์ลัด GX Works2</div>
+                <ul class="space-y-1 text-[10px] text-slate-600 font-mono">
+                    <li><b>F2</b> : Write / Edit Mode</li>
+                    <li><b>F4</b> : Convert Program</li>
+                    <li><b>F5 / F6</b> : LD / LDI</li>
+                    <li><b>F7 / F8</b> : OUT / TMR</li>
+                    <li><b>F9</b> : เส้นตรง / Ctrl+F9 ขนาน</li>
+                    <li><b>Shift+Enter</b> : Force ON/OFF</li>
+                </ul>
+            </div>
+
+            <!-- Sample Circuit Loader -->
+            <div class="mt-auto pt-2 border-t border-slate-300 space-y-1">
+                <div class="text-[10px] text-slate-500 mb-1">โหลดวงจรตัวอย่าง:</div>
+                <button onclick="loadSelfHoldingSample()" class="w-full gx-btn py-1 px-1.5 rounded text-[10px] font-medium text-left">
+                    📥 Self-Holding (X0/X1 → M0 → Y0)
+                </button>
+                <button onclick="loadTimerCounterSample()" class="w-full gx-btn py-1 px-1.5 rounded text-[10px] font-medium text-left">
+                    📥 Timer T0 + Counter C0
+                </button>
+                <button onclick="loadMathCompareSample()" class="w-full gx-btn py-1 px-1.5 rounded text-[10px] font-medium text-left">
+                    📥 SM402 + ADD/MOV + Compare
+                </button>
+            </div>
+        </aside>
+
+        <!-- Center Ladder Diagram Canvas -->
+        <main class="flex-1 flex flex-col bg-white overflow-hidden relative">
+            <!-- Status / Instruction Hint Bar -->
+            <div id="editorBanner" class="bg-slate-100 border-b border-slate-300 px-3 py-1 text-[11px] flex items-center justify-between text-slate-600 shrink-0">
+                <div id="selectionInfo">Step 000 | ตำแหน่ง: <span class="font-mono font-bold text-slate-900">Row 0, Col 0</span></div>
+                <div id="simBannerText" class="hidden text-blue-700 font-semibold">
+                    🟢 MONITOR/SIMULATE: กดปุ่ม X ด้านขวา หรือกด <b>Shift+Enter</b> / คลิกหน้าสัมผัสเพื่อ Force ON/OFF
+                </div>
+                <div id="unconvertedHint" class="hidden text-amber-700 font-semibold">
+                    ⚠️ มีการแก้ไขโค้ด (พื้นหลังสีเทา) กรุณากด <b>Convert (F4)</b> เพื่อยืนยันโปรแกรม
+                </div>
+            </div>
+
+            <!-- Scrollable Ladder Grid Container -->
+            <div id="ladderContainer" class="flex-1 overflow-auto p-2 converted-bg transition-colors">
+                <div id="ladderBoard" class="min-w-[800px] border-t border-slate-300">
+                    <!-- Rows rendered dynamically by JS -->
+                </div>
+            </div>
+        </main>
+
+        <!-- Right Panel: FX3U Virtual PLC & Device Batch Monitor -->
+        <aside id="simSidebar" class="w-full lg:w-80 gx-panel border-t lg:border-t-0 lg:border-l border-slate-400 flex flex-col shrink-0 max-h-[44vh] lg:max-h-full">
+            <!-- PLC CPU Status Header -->
+            <div class="p-2 bg-slate-800 text-white flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2">
+                    <span class="font-bold text-xs tracking-wide">MELSEC FX3U CPU</span>
+                    <span id="scanCycleText" class="text-[10px] font-mono text-slate-400">STOP</span>
+                </div>
+                <div class="flex items-center gap-2 text-[10px] font-mono">
+                    <span class="flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]"></span> PWR
+                    </span>
+                    <span class="flex items-center gap-1">
+                        <span id="ledRun" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span> RUN
+                    </span>
+                </div>
+            </div>
+
+            <!-- Monitor Tabs (I/O Panel vs Device Batch Monitor) -->
+            <div class="flex border-b border-slate-400 bg-[#dcd8c8] text-[11px] font-semibold shrink-0">
+                <button onclick="switchMonitorTab('io')" id="tabIo" class="flex-1 py-1.5 text-center bg-white text-blue-800 border-r border-slate-400">
+                    🎛️ สวิตช์ X / เอาต์พุต Y
+                </button>
+                <button onclick="switchMonitorTab('batch')" id="tabBatch" class="flex-1 py-1.5 text-center text-slate-700 hover:bg-slate-100">
+                    📊 Device Batch (M / D / T / C)
+                </button>
+            </div>
+
+            <!-- Tab 1: Virtual Input Switches & Output Indicators -->
+            <div id="panelIo" class="p-2.5 overflow-y-auto flex-1 space-y-2.5">
+                <!-- Input Switches (X0 - X17) -->
+                <div class="bg-white border border-slate-300 rounded p-2">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="font-bold text-[11px] text-slate-700">Input Bit Devices (X0 - X17)</span>
+                        <span class="text-[10px] text-slate-400">คลิกสลับ ON/OFF</span>
+                    </div>
+                    <div id="inputSwitches" class="grid grid-cols-4 gap-1.5"></div>
+                </div>
+
+                <!-- Output Indicators (Y0 - Y17) -->
+                <div class="bg-white border border-slate-300 rounded p-2">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="font-bold text-[11px] text-slate-700">Output Bit Devices (Y0 - Y17)</span>
+                        <span class="text-[10px] text-slate-400">สถานะคอยล์</span>
+                    </div>
+                    <div id="outputLamps" class="grid grid-cols-4 gap-1.5"></div>
+                </div>
+
+                <!-- Active M / T / C Summary -->
+                <div class="bg-white border border-slate-300 rounded p-2">
+                    <div class="font-bold text-[11px] text-slate-700 mb-1">อุปกรณ์ M / T / C ที่ใช้งานในวงจร</div>
+                    <div id="activeDeviceSummary" class="space-y-1 text-[11px] font-mono">
+                        <div class="text-slate-400 text-[10px] italic">ยังไม่มีอุปกรณ์ M / T / C ในวงจร</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 2: GX Works2 Device/Buffer Memory Batch Monitor -->
+            <div id="panelBatch" class="hidden p-2.5 overflow-y-auto flex-1 space-y-2.5">
+                <!-- Quick Device Force / Set Value Bar -->
+                <div class="bg-white border border-slate-300 rounded p-2 space-y-1.5">
+                    <div class="font-bold text-[11px] text-slate-700">Modify Value (บังคับค่าตัวแปร)</div>
+                    <div class="flex gap-1">
+                        <input type="text" id="modifyDevInput" placeholder="เช่น M0, D0, T0" class="w-24 border border-slate-400 px-1.5 py-1 rounded font-mono text-xs uppercase">
+                        <input type="text" id="modifyValInput" placeholder="1/0 หรือค่าตัวเลข" class="flex-1 border border-slate-400 px-1.5 py-1 rounded font-mono text-xs">
+                        <button onclick="applyDeviceModify()" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded font-semibold text-xs">Set</button>
+                    </div>
+                </div>
+
+                <!-- Auxiliary Relays (M0 - M15) -->
+                <div class="bg-white border border-slate-300 rounded p-2">
+                    <div class="font-bold text-[11px] text-slate-700 mb-1">Auxiliary Relay (M0 - M15)</div>
+                    <div id="mRelayMonitor" class="grid grid-cols-4 gap-1 text-[10px] font-mono"></div>
+                </div>
+
+                <!-- Special Relays (SM) -->
+                <div class="bg-white border border-slate-300 rounded p-2">
+                    <div class="font-bold text-[11px] text-slate-700 mb-1">Special Relay (SM)</div>
+                    <div id="smMonitor" class="grid grid-cols-2 gap-1 text-[10px] font-mono"></div>
+                </div>
+
+                <!-- Data Registers (D0 - D15) -->
+                <div class="bg-white border border-slate-300 rounded p-2">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-bold text-[11px] text-slate-700">Data Register (D0 - D15)</span>
+                        <span class="text-[9px] text-slate-400">16-bit Signed</span>
+                    </div>
+                    <div id="dataRegisterMonitor" class="grid grid-cols-2 gap-1 text-[10px] font-mono"></div>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- GX Works2 Instruction Input Modal -->
+    <div id="instructionModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <div class="gx-panel w-full max-w-sm rounded shadow-xl overflow-hidden">
+            <div class="bg-[#003366] text-white px-3 py-1.5 font-semibold text-xs flex justify-between items-center">
+                <span id="modalTitle">Enter Symbol / Instruction</span>
+                <button onclick="closeModal()" class="text-white hover:text-red-300">✕</button>
+            </div>
+            <div class="p-3 space-y-3">
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">คำสั่ง (Instruction):</label>
+                    <select id="modalType" onchange="updateModalFields()" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono">
+                        <optgroup label="หน้าสัมผัส (Contacts & Compare)">
+                            <option value="NO">LD / AND (หน้าสัมผัสปกติเปิด -| |-)</option>
+                            <option value="NC">LDI / ANI (หน้าสัมผัสปกติปิด -|/|-)</option>
+                            <option value="LDP">LDP / ANDP (ตรวจจับขอบขาขึ้น -|↑|-)</option>
+                            <option value="LDF">LDF / ANDF (ตรวจจับขอบขาลง -|↓|-)</option>
+                            <option value="CMP">เปรียบเทียบค่า ([= D0 K5], [> D0 D1], [< T0 K20])</option>
+                        </optgroup>
+                        <optgroup label="คอยล์และคำสั่งเอาต์พุต (Coils & Math)">
+                            <option value="OUT">OUT (คอยล์เอาต์พุต -( )-)</option>
+                            <option value="SET">SET (ล็อกสถานะ ON -(SET)-)</option>
+                            <option value="RST">RST (รีเซ็ตสถานะ OFF / เคลียร์ค่า -(RST)-)</option>
+                            <option value="PLS">PLS (ส่งพัลส์ 1 สแกนเมื่อขาขึ้น -(PLS)-)</option>
+                            <option value="PLF">PLF (ส่งพัลส์ 1 สแกนเมื่อขาลง -(PLF)-)</option>
+                            <option value="TMR">TMR (ตัวตั้งเวลา Timer 100ms)</option>
+                            <option value="CNT">CNT (ตัวนับจำนวน Counter)</option>
+                            <option value="MOV">MOV (ย้าย/กำหนดค่าเข้า D: MOV K100 D0)</option>
+                            <option value="ADD">ADD (บวกเลข: ADD D0 K1 D0)</option>
+                            <option value="SUB">SUB (ลบเลข: SUB D0 K1 D0)</option>
+                            <option value="MUL">MUL (คูณเลข: MUL D0 K2 D0)</option>
+                            <option value="DIV">DIV (หารเลข: DIV D0 K2 D0)</option>
+                            <option value="INC">INC (เพิ่มค่าทีละ 1: INC D0)</option>
+                            <option value="DEC">DEC (ลดค่าทีละ 1: DEC D0)</option>
+                        </optgroup>
+                    </select>
+                </div>
+
+                <!-- Standard Single Device Input -->
+                <div id="singleDeviceGroup">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">ชื่ออุปกรณ์ (Device Name):</label>
+                    <input type="text" id="modalDevice" placeholder="เช่น X0, Y0, M0, SM400, D0" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono uppercase focus:outline-none focus:border-blue-600">
+                    <p id="deviceHint" class="text-[10px] text-slate-500 mt-1">X0-X17 (ฐาน 8) | Y0-Y17 | M0-M31 | SM400/401/402/409/411/412 | T0-T15 | C0-C15</p>
+                </div>
+
+                <!-- Preset Input for TMR / CNT -->
+                <div id="presetGroup" class="hidden">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">ค่าตั้งเวลา / จำนวนนับ (Preset K):</label>
+                    <input type="number" id="modalPreset" min="1" max="32767" value="30" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono">
+                    <p id="presetHint" class="text-[10px] text-slate-500 mt-1">Timer: K10 = 1.0 วินาที, K30 = 3.0 วินาที</p>
+                </div>
+
+                <!-- Compare / Data Operation Group -->
+                <div id="dataOpGroup" class="hidden space-y-2">
+                    <div id="cmpOpSelectWrapper" class="hidden">
+                        <label class="block text-[11px] font-semibold text-slate-700 mb-1">เครื่องหมายเปรียบเทียบ:</label>
+                        <select id="modalCmpOp" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono">
+                            <option value="=">= (เท่ากับ)</option>
+                            <option value=">">&gt; (มากกว่า)</option>
+                            <option value="<">&lt; (น้อยกว่า)</option>
+                            <option value=">=">&gt;= (มากกว่าหรือเท่ากับ)</option>
+                            <option value="<=">&lt;= (น้อยกว่าหรือเท่ากับ)</option>
+                            <option value="<>">&lt;&gt; (ไม่เท่ากับ)</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label id="src1Label" class="block text-[11px] font-semibold text-slate-700 mb-1">ค่าต้นทาง (Source S1):</label>
+                            <input type="text" id="modalSrc1" placeholder="เช่น K10, D0, T0" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono uppercase">
+                        </div>
+                        <div id="src2Wrapper" class="hidden">
+                            <label class="block text-[11px] font-semibold text-slate-700 mb-1">ตัวดำเนินการ (Source S2):</label>
+                            <input type="text" id="modalSrc2" placeholder="เช่น K1, D1" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono uppercase">
+                        </div>
+                        <div>
+                            <label id="dstLabel" class="block text-[11px] font-semibold text-slate-700 mb-1">ปลายทาง (Dest D):</label>
+                            <input type="text" id="modalDst" placeholder="เช่น D0" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono uppercase">
+                        </div>
+                    </div>
+                    <p class="text-[10px] text-slate-500">ระบุค่าคงที่นำหน้าด้วย <b>K</b> (เช่น K50) หรือรีจิสเตอร์ <b>D0-D15, T0-T15, C0-C15</b></p>
+                </div>
+
+                <!-- Optional Device Comment Input -->
+                <div id="commentInputGroup">
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">คำอธิบายอุปกรณ์ (Device Comment - ไม่บังคับ):</label>
+                    <input type="text" id="modalComment" maxlength="16" placeholder="เช่น START_PB, MOTOR_1" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs">
+                </div>
+
+                <div id="modalError" class="hidden text-red-600 text-[11px] font-semibold"></div>
+
+                <div class="flex justify-end gap-2 pt-2 border-t border-slate-300">
+                    <button onclick="saveModalInstruction()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded font-semibold text-xs">ตกลง (OK)</button>
+                    <button onclick="closeModal()" class="gx-btn px-3 py-1 rounded text-xs">ยกเลิก</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Device Comment Standalone Modal -->
+    <div id="commentModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <div class="gx-panel w-full max-w-xs rounded shadow-xl overflow-hidden">
+            <div class="bg-[#003366] text-white px-3 py-1.5 font-semibold text-xs flex justify-between items-center">
+                <span>Edit Device Comment</span>
+                <button onclick="closeCommentModal()" class="text-white hover:text-red-300">✕</button>
+            </div>
+            <div class="p-3 space-y-2.5">
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">ชื่ออุปกรณ์ (เช่น X0, Y0, M0, D0):</label>
+                    <input type="text" id="commentDevInput" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs font-mono uppercase">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-700 mb-1">คำอธิบาย (Comment):</label>
+                    <input type="text" id="commentTextInput" maxlength="16" placeholder="เช่น ปุ่มสตาร์ท, ไฟสถานะ" class="w-full border border-slate-400 bg-white px-2 py-1 rounded text-xs">
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-slate-300">
+                    <button onclick="saveDeviceComment()" class="bg-blue-600 text-white px-3 py-1 rounded font-semibold text-xs">บันทึก</button>
+                    <button onclick="closeCommentModal()" class="gx-btn px-3 py-1 rounded text-xs">ยกเลิก</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Notification Toast -->
+    <div id="toastMsg" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-4 py-2 rounded shadow-lg text-xs z-50 border border-slate-700"></div>
+
+    <script>
+        /**
+         * MELSOFT GX Works2 Ladder Editor & Simulator
+         * - Pure Ladder Logic Editor + PLC CPU Simulation (No external machinery)
+         * - Authentic Octal X/Y Addressing (X0-X7, X10-X17 / Y0-Y7, Y10-Y17)
+         * - Supports LD, LDI, LDP, LDF, OUT, SET, RST, PLS, PLF, TMR, CNT, CMP, MOV, ADD, SUB, MUL, DIV, INC, DEC
+         * - Unconverted Gray Background state until Convert (F4) is executed
+         * - Force ON/OFF in Monitor/Simulation Mode via Shift+Enter or Device Batch Monitor
+         */
+
+        const COLS = 10;
+        const INITIAL_ROWS = 8;
+        const OUTPUT_TYPES = ['OUT', 'SET', 'RST', 'PLS', 'PLF', 'TMR', 'CNT', 'MOV', 'ADD', 'SUB', 'MUL', 'DIV', 'INC', 'DEC'];
+
+        // Mitsubishi FX3U Octal I/O Labels (X0..X7, X10..X17)
+        const IO_LABELS = ['0', '1', '2', '3', '4', '5', '6', '7', '10', '11', '12', '13', '14', '15', '16', '17'];
+
+        let grid = [];
+        let undoStack = [];
+        let clipboardCell = null;
+        let selectedCell = { r: 0, c: 0 };
+        let isSimulating = false;
+        let isConverted = true;
+        let showComments = true;
+        let simInterval = null;
+        let scanCount = 0;
+
+        // Device Comments Dictionary
+        let deviceComments = {};
+
+        // Special Relays Catalog (Mitsubishi FX3U Standard)
+        const SM_DEFINITIONS = [
+            { code: 'SM400', desc: 'Always ON' },
+            { code: 'SM401', desc: 'Always OFF' },
+            { code: 'SM402', desc: '1st Scan Pulse' },
+            { code: 'SM409', desc: '0.01s Clock' },
+            { code: 'SM411', desc: '0.2s Clock' },
+            { code: 'SM412', desc: '1.0s Clock' }
+        ];
+
+        // PLC Memory State
+        const plc = {
+            X: Array(16).fill(false),   // X0-X7, X10-X17
+            Y: Array(16).fill(false),   // Y0-Y7, Y10-Y17
+            M: Array(32).fill(false),   // M0-M31
+            D: Array(16).fill(0),       // D0-D15
+            SM: {
+                SM400: false,
+                SM401: false,
+                SM402: false,
+                SM409: false,
+                SM411: false,
+                SM412: false
+            },
+            T: Array.from({ length: 16 }, () => ({ current: 0, preset: 0, done: false, active: false })),
+            C: Array.from({ length: 16 }, () => ({ current: 0, preset: 0, done: false })),
+            prevBitState: {},           // Previous scan bit states for LDP / LDF edge detection
+            prevRungPower: [],          // Previous scan rung power for PLS / PLF / CNT / Math pulses
+            cellPower: [],
+            branchPower: []
+        };
+
+        // Helper: Convert Octal I/O string (e.g., "X10") to array index (0..15)
+        function ioLabelToIndex(numStr) {
+            return IO_LABELS.indexOf(numStr);
+        }
+
+        function createEmptyCell() {
+            return {
+                type: null,
+                device: '',
+                preset: 0,
+                op: '=',
+                src1: '',
+                src2: '',
+                dst: '',
+                branchDown: false
+            };
+        }
+
+        function pushUndo() {
+            undoStack.push(JSON.stringify(grid));
+            if (undoStack.length > 25) undoStack.shift();
+        }
+
+        function undoAction() {
+            if (isSimulating) return;
+            if (undoStack.length === 0) {
+                showToast('ไม่มีรายการให้ย้อนกลับ');
+                return;
+            }
+            grid = JSON.parse(undoStack.pop());
+            markUnconverted();
+            renderLadder();
+            showToast('ย้อนกลับการแก้ไขล่าสุดแล้ว');
+        }
+
+        function markUnconverted() {
+            isConverted = false;
+            const container = document.getElementById('ladderContainer');
+            const badge = document.getElementById('convertStatusBadge');
+            const hint = document.getElementById('unconvertedHint');
+            container.classList.remove('converted-bg');
+            container.classList.add('unconverted-bg');
+            badge.textContent = 'Unconverted *';
+            badge.className = 'px-2 py-0.5 rounded bg-slate-600 text-amber-300 font-bold';
+            if (!isSimulating) hint.classList.remove('hidden');
+        }
+
+        function markConverted() {
+            isConverted = true;
+            const container = document.getElementById('ladderContainer');
+            const badge = document.getElementById('convertStatusBadge');
+            const hint = document.getElementById('unconvertedHint');
+            container.classList.remove('unconverted-bg');
+            container.classList.add('converted-bg');
+            badge.textContent = 'Converted';
+            badge.className = 'px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold';
+            hint.classList.add('hidden');
+        }
+
+        function convertLadder() {
+            if (isSimulating) return;
+            markConverted();
+            showToast('Convert สำเร็จ (0 Errors) - พร้อมรันจำลอง');
+        }
+
+        function initEmptyGrid(rows = INITIAL_ROWS) {
+            grid = Array.from({ length: rows }, () =>
+                Array.from({ length: COLS }, () => createEmptyCell())
+            );
+            undoStack = [];
+            selectedCell = { r: 0, c: 0 };
+            resetPlcMemory();
+            markConverted();
+            renderAll();
+        }
+
+        function resetPlcMemory() {
+            scanCount = 0;
+            plc.X.fill(false);
+            plc.Y.fill(false);
+            plc.M.fill(false);
+            plc.D.fill(0);
+            Object.keys(plc.SM).forEach(k => plc.SM[k] = false);
+            plc.T.forEach(t => { t.current = 0; t.done = false; t.active = false; });
+            plc.C.forEach(c => { c.current = 0; c.done = false; });
+            plc.prevBitState = {};
+            plc.prevRungPower = Array(grid.length).fill(false);
+            plc.cellPower = Array.from({ length: grid.length }, () => Array(COLS + 1).fill(false));
+            plc.branchPower = Array.from({ length: grid.length }, () => Array(COLS).fill(false));
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toastMsg');
+            if (!toast) return;
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => toast.classList.add('hidden'), 2600);
+        }
+
+        function clearWorkspace() {
+            if (isSimulating) stopSimulation();
+            deviceComments = {};
+            initEmptyGrid(INITIAL_ROWS);
+            showToast('สร้างหน้า Ladder ว่างใหม่เรียบร้อยแล้ว');
+        }
+
+        function insertRowAtCursor() {
+            if (isSimulating) return;
+            pushUndo();
+            grid.splice(selectedCell.r, 0, Array.from({ length: COLS }, () => createEmptyCell()));
+            markUnconverted();
+            renderLadder();
+        }
+
+        function deleteRowAtCursor() {
+            if (isSimulating) return;
+            if (grid.length <= 1) {
+                showToast('ต้องเหลืออย่างน้อย 1 บรรทัด');
+                return;
+            }
+            pushUndo();
+            grid.splice(selectedCell.r, 1);
+            if (selectedCell.r >= grid.length) selectedCell.r = grid.length - 1;
+            markUnconverted();
+            renderLadder();
+        }
+
+        function copyCell() {
+            const { r, c } = selectedCell;
+            clipboardCell = JSON.parse(JSON.stringify(grid[r][c]));
+            showToast(`คัดลอกช่อง Row ${r}, Col ${c} แล้ว`);
+        }
+
+        function pasteCell() {
+            if (isSimulating || !clipboardCell) return;
+            const { r, c } = selectedCell;
+            const isOut = OUTPUT_TYPES.includes(clipboardCell.type);
+            if (isOut && c !== COLS - 1) {
+                showToast('คำสั่ง Output ต้องวางที่คอลัมน์ขวาสุดเท่านั้น');
+                return;
+            }
+            if (!isOut && clipboardCell.type && c === COLS - 1) {
+                showToast('ไม่สามารถวางหน้าสัมผัสในคอลัมน์ขวาสุดได้');
+                return;
+            }
+            pushUndo();
+            grid[r][c] = JSON.parse(JSON.stringify(clipboardCell));
+            markUnconverted();
+            renderLadder();
+        }
+
+        function toggleCommentDisplay() {
+            showComments = !showComments;
+            const btn = document.getElementById('btnToggleComments');
+            btn.textContent = `💬 Comment: ${showComments ? 'ON' : 'OFF'}`;
+            btn.classList.toggle('active', showComments);
+            renderLadder();
+        }
+
+        function selectCell(r, c) {
+            selectedCell = { r, c };
+            const stepNum = (r * 10).toString().padStart(3, '0');
+            document.getElementById('selectionInfo').innerHTML =
+                `Step <span class="font-mono font-bold text-slate-900">${stepNum}</span> | ตำแหน่ง: <span class="font-mono font-bold text-slate-900">Row ${r}, Col ${c}</span>`;
+            renderLadder();
+        }
+
+        // Force ON/OFF toggle in Simulation Mode (Like Shift+Enter in GX Works2)
+        function forceToggleSelectedDevice() {
+            if (!isSimulating) return;
+            const cell = grid[selectedCell.r]?.[selectedCell.c];
+            if (!cell || !cell.device) return;
+            const dev = cell.device;
+            if (dev.startsWith('X')) {
+                const idx = ioLabelToIndex(dev.slice(1));
+                if (idx >= 0) { plc.X[idx] = !plc.X[idx]; showToast(`Force ${dev} → ${plc.X[idx] ? 'ON' : 'OFF'}`); }
+            } else if (dev.startsWith('Y')) {
+                const idx = ioLabelToIndex(dev.slice(1));
+                if (idx >= 0) { plc.Y[idx] = !plc.Y[idx]; showToast(`Force ${dev} → ${plc.Y[idx] ? 'ON' : 'OFF'}`); }
+            } else if (dev.startsWith('M')) {
+                const idx = parseInt(dev.slice(1));
+                if (idx >= 0 && idx < plc.M.length) { plc.M[idx] = !plc.M[idx]; showToast(`Force ${dev} → ${plc.M[idx] ? 'ON' : 'OFF'}`); }
+            }
+            renderAll();
+        }
+
+        function placeElement(type) {
+            if (isSimulating) {
+                showToast('กรุณากด F2 เพื่อกลับสู่โหมดแก้ไขก่อน');
+                return;
+            }
+            const { r, c } = selectedCell;
+            const isOutputType = OUTPUT_TYPES.includes(type);
+
+            if (type === 'HLINE') {
+                if (c === COLS - 1) {
+                    showToast('ช่องขวาสุดสำหรับวาง Output Coil / คำสั่งเท่านั้น');
+                    return;
+                }
+                pushUndo();
+                grid[r][c].type = 'HLINE';
+                grid[r][c].device = '';
+                markUnconverted();
+                advanceSelection();
+                renderLadder();
+                return;
+            }
+
+            if (isOutputType && c < COLS - 1) {
+                selectedCell.c = COLS - 1;
+            } else if (!isOutputType && c === COLS - 1) {
+                showToast('ไม่สามารถวางหน้าสัมผัสในคอลัมน์ Output ขวาสุดได้');
+                return;
+            }
+
+            openInstructionModal(type);
+        }
+
+        function toggleBranchDown() {
+            if (isSimulating) return;
+            const { r, c } = selectedCell;
+            pushUndo();
+            if (r >= grid.length - 1) {
+                grid.push(Array.from({ length: COLS }, () => createEmptyCell()));
+            }
+            if (c >= COLS - 1) {
+                showToast('ไม่สามารถสร้างเส้นขนานในคอลัมน์ Output ได้');
+                return;
+            }
+            grid[r][c].branchDown = !grid[r][c].branchDown;
+            markUnconverted();
+            renderLadder();
+        }
+
+        function deleteSelected() {
+            if (isSimulating) return;
+            const { r, c } = selectedCell;
+            pushUndo();
+            grid[r][c] = createEmptyCell();
+            markUnconverted();
+            renderLadder();
+        }
+
+        function advanceSelection() {
+            if (selectedCell.c < COLS - 2) {
+                selectedCell.c++;
+            }
+        }
+
+        function openInstructionModal(defaultType) {
+            const { r, c } = selectedCell;
+            const existing = grid[r][c];
+            const modal = document.getElementById('instructionModal');
+            const typeSelect = document.getElementById('modalType');
+            const deviceInput = document.getElementById('modalDevice');
+            const presetInput = document.getElementById('modalPreset');
+            const commentInput = document.getElementById('modalComment');
+            document.getElementById('modalError').classList.add('hidden');
+
+            const chosenType = defaultType || existing.type || (c === COLS - 1 ? 'OUT' : 'NO');
+            typeSelect.value = chosenType;
+
+            if (existing.type === chosenType) {
+                deviceInput.value = existing.device || '';
+                presetInput.value = existing.preset || 30;
+                document.getElementById('modalCmpOp').value = existing.op || '=';
+                document.getElementById('modalSrc1').value = existing.src1 || '';
+                document.getElementById('modalSrc2').value = existing.src2 || '';
+                document.getElementById('modalDst').value = existing.dst || '';
+                commentInput.value = deviceComments[existing.device] || '';
+            } else {
+                commentInput.value = '';
+                if (['NO', 'NC', 'LDP', 'LDF'].includes(chosenType)) deviceInput.value = 'X0';
+                else if (['OUT', 'SET', 'RST', 'PLS', 'PLF'].includes(chosenType)) deviceInput.value = 'Y0';
+                else if (chosenType === 'TMR') { deviceInput.value = 'T0'; presetInput.value = 30; }
+                else if (chosenType === 'CNT') { deviceInput.value = 'C0'; presetInput.value = 3; }
+                else if (chosenType === 'INC' || chosenType === 'DEC') { deviceInput.value = 'D0'; }
+                else if (chosenType === 'CMP') {
+                    document.getElementById('modalCmpOp').value = '=';
+                    document.getElementById('modalSrc1').value = 'D0';
+                    document.getElementById('modalDst').value = 'K5';
+                } else if (chosenType === 'MOV') {
+                    document.getElementById('modalSrc1').value = 'K10';
+                    document.getElementById('modalDst').value = 'D0';
+                } else if (['ADD', 'SUB', 'MUL', 'DIV'].includes(chosenType)) {
+                    document.getElementById('modalSrc1').value = 'D0';
+                    document.getElementById('modalSrc2').value = 'K1';
+                    document.getElementById('modalDst').value = 'D0';
+                }
+            }
+
+            updateModalFields();
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                const focusTarget = ['CMP', 'MOV', 'ADD', 'SUB', 'MUL', 'DIV'].includes(chosenType)
+                    ? document.getElementById('modalSrc1')
+                    : deviceInput;
+                focusTarget.focus();
+                focusTarget.select();
+            }, 30);
+        }
+
+        function updateModalFields() {
+            const type = document.getElementById('modalType').value;
+            const singleGroup = document.getElementById('singleDeviceGroup');
+            const presetGroup = document.getElementById('presetGroup');
+            const dataOpGroup = document.getElementById('dataOpGroup');
+            const cmpOpWrapper = document.getElementById('cmpOpSelectWrapper');
+            const src2Wrapper = document.getElementById('src2Wrapper');
+            const commentGroup = document.getElementById('commentInputGroup');
+            const deviceHint = document.getElementById('deviceHint');
+            const presetHint = document.getElementById('presetHint');
+
+            singleGroup.classList.add('hidden');
+            presetGroup.classList.add('hidden');
+            dataOpGroup.classList.add('hidden');
+            cmpOpWrapper.classList.add('hidden');
+            src2Wrapper.classList.add('hidden');
+            commentGroup.classList.remove('hidden');
+
+            if (['NO', 'NC', 'LDP', 'LDF', 'OUT', 'SET', 'RST', 'PLS', 'PLF', 'TMR', 'CNT', 'INC', 'DEC'].includes(type)) {
+                singleGroup.classList.remove('hidden');
+                if (type === 'INC' || type === 'DEC') {
+                    deviceHint.textContent = 'ระบุ Data Register: D0 ถึง D15';
+                } else if (type === 'RST') {
+                    deviceHint.textContent = 'รีเซ็ตสถานะหรือเคลียร์ค่า: Y0-Y17, M0-M31, T0-T15, C0-C15, D0-D15';
+                } else {
+                    deviceHint.textContent = 'X0-X17 (ฐาน 8) | Y0-Y17 | M0-M31 | SM400/401/402/409/411/412 | T0-T15 | C0-C15';
+                }
+            }
+
+            if (type === 'TMR' || type === 'CNT') {
+                presetGroup.classList.remove('hidden');
+                presetHint.textContent = type === 'TMR'
+                    ? 'Timer (100ms): K10 = 1.0 วินาที, K30 = 3.0 วินาที'
+                    : 'Counter: จำนวนครั้งที่นับ เช่น K3 = 3 ครั้ง';
+            }
+
+            if (['CMP', 'MOV', 'ADD', 'SUB', 'MUL', 'DIV'].includes(type)) {
+                dataOpGroup.classList.remove('hidden');
+                commentGroup.classList.add('hidden');
+                if (type === 'CMP') {
+                    cmpOpWrapper.classList.remove('hidden');
+                    document.getElementById('src1Label').textContent = 'ค่าที่ 1 (Operand 1):';
+                    document.getElementById('dstLabel').textContent = 'ค่าที่ 2 (Operand 2):';
+                } else if (type === 'MOV') {
+                    document.getElementById('src1Label').textContent = 'ค่าต้นทาง (Source S):';
+                    document.getElementById('dstLabel').textContent = 'เก็บลงที่ (Dest D):';
+                } else {
+                    src2Wrapper.classList.remove('hidden');
+                    document.getElementById('src1Label').textContent = 'ตัวตั้ง (Source S1):';
+                    document.getElementById('dstLabel').textContent = 'เก็บผลลัพธ์ที่ (Dest D):';
+                }
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('instructionModal').classList.add('hidden');
+        }
+
+        function isValidWordOperand(op) {
+            return /^(K-?\d+|D([0-9]|1[0-5])|T([0-9]|1[0-5])|C([0-9]|1[0-5]))$/.test(op);
+        }
+        function isValidDataReg(op) {
+            return /^D([0-9]|1[0-5])$/.test(op);
+        }
+
+        function saveModalInstruction() {
+            const type = document.getElementById('modalType').value;
+            const device = document.getElementById('modalDevice').value.trim().toUpperCase();
+            const preset = parseInt(document.getElementById('modalPreset').value) || 10;
+            const op = document.getElementById('modalCmpOp').value;
+            const src1 = document.getElementById('modalSrc1').value.trim().toUpperCase();
+            const src2 = document.getElementById('modalSrc2').value.trim().toUpperCase();
+            const dst = document.getElementById('modalDst').value.trim().toUpperCase();
+            const commentText = document.getElementById('modalComment').value.trim();
+            const errEl = document.getElementById('modalError');
+
+            const isValidBitContact = /^(X([0-7]|1[0-7])|Y([0-7]|1[0-7])|M([0-9]|[12][0-9]|3[01])|SM(400|401|402|409|411|412)|T([0-9]|1[0-5])|C([0-9]|1[0-5]))$/.test(device);
+            const isValidCoil = /^(Y([0-7]|1[0-7])|M([0-9]|[12][0-9]|3[01]))$/.test(device);
+            const isValidRst = /^(Y([0-7]|1[0-7])|M([0-9]|[12][0-9]|3[01])|T([0-9]|1[0-5])|C([0-9]|1[0-5])|D([0-9]|1[0-5]))$/.test(device);
+
+            if (['NO', 'NC', 'LDP', 'LDF'].includes(type) && !isValidBitContact) {
+                errEl.textContent = 'ชื่ออุปกรณ์ไม่ถูกต้อง (X0-X17 ฐาน 8, Y0-Y17, M0-M31, SM400-412, T0-15, C0-15)';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (['OUT', 'SET', 'PLS', 'PLF'].includes(type) && !isValidCoil) {
+                errEl.textContent = `${type} ใช้ได้เฉพาะ Y0-Y17 หรือ M0-M31 เท่านั้น`;
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (type === 'RST' && !isValidRst) {
+                errEl.textContent = 'RST ใช้ได้กับ Y0-17, M0-31, T0-15, C0-15 หรือ D0-D15 เท่านั้น';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (type === 'TMR' && !/^T([0-9]|1[0-5])$/.test(device)) {
+                errEl.textContent = 'Timer ต้องใช้ชื่อ T0 ถึง T15 เท่านั้น';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (type === 'CNT' && !/^C([0-9]|1[0-5])$/.test(device)) {
+                errEl.textContent = 'Counter ต้องใช้ชื่อ C0 ถึง C15 เท่านั้น';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if ((type === 'INC' || type === 'DEC') && !isValidDataReg(device)) {
+                errEl.textContent = 'INC / DEC ใช้ได้เฉพาะ Data Register D0 ถึง D15 เท่านั้น';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (type === 'CMP' && (!isValidWordOperand(src1) || !isValidWordOperand(dst))) {
+                errEl.textContent = 'ค่าเปรียบเทียบต้องเป็น K(ตัวเลข), D0-D15, T0-T15 หรือ C0-C15';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (type === 'MOV' && (!isValidWordOperand(src1) || !isValidDataReg(dst))) {
+                errEl.textContent = 'MOV: ต้นทางต้องเป็น K/D/T/C และปลายทางต้องเป็น D0-D15';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (['ADD', 'SUB', 'MUL', 'DIV'].includes(type) && (!isValidWordOperand(src1) || !isValidWordOperand(src2) || !isValidDataReg(dst))) {
+                errEl.textContent = `${type}: ตัวตั้งต้องเป็น K/D/T/C และปลายทางต้องเป็น D0-D15`;
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            pushUndo();
+            let { r, c } = selectedCell;
+            const isOutputType = OUTPUT_TYPES.includes(type);
+            if (isOutputType) c = COLS - 1;
+            else if (c === COLS - 1) c = COLS - 2;
+
+            if (isOutputType) {
+                const rowHasElement = grid[r].some(cell => cell.type !== null);
+                for (let i = 0; i < c; i++) {
+                    if (!grid[r][i].type && rowHasElement) {
+                        grid[r][i].type = 'HLINE';
+                    }
+                }
+            }
+
+            grid[r][c] = {
+                ...grid[r][c],
+                type,
+                device,
+                preset: (type === 'TMR' || type === 'CNT') ? preset : 0,
+                op,
+                src1,
+                src2,
+                dst
+            };
+
+            if (device) {
+                if (commentText) deviceComments[device] = commentText;
+                else if (commentText === '' && deviceComments[device]) delete deviceComments[device];
+            }
+
+            closeModal();
+            markUnconverted();
+            if (!isOutputType) advanceSelection();
+            renderLadder();
+        }
+
+        // Device Comment Modal
+        function openDeviceCommentModal() {
+            const cell = grid[selectedCell.r]?.[selectedCell.c];
+            const dev = cell?.device || 'X0';
+            document.getElementById('commentDevInput').value = dev;
+            document.getElementById('commentTextInput').value = deviceComments[dev] || '';
+            document.getElementById('commentModal').classList.remove('hidden');
+            document.getElementById('commentTextInput').focus();
+        }
+        function closeCommentModal() {
+            document.getElementById('commentModal').classList.add('hidden');
+        }
+        function saveDeviceComment() {
+            const dev = document.getElementById('commentDevInput').value.trim().toUpperCase();
+            const txt = document.getElementById('commentTextInput').value.trim();
+            if (dev) {
+                if (txt) deviceComments[dev] = txt;
+                else delete deviceComments[dev];
+                renderLadder();
+                showToast(`บันทึกคำอธิบายสำหรับ ${dev} แล้ว`);
+            }
+            closeCommentModal();
+        }
+
+        // Export / Import Project (.gxw JSON)
+        function exportProjectFile() {
+            const payload = {
+                project: 'MELSOFT_GX_WORKS2_SIM',
+                series: 'FX3U',
+                grid,
+                deviceComments
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'GXW2_Project.gxw';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('บันทึกไฟล์โปรเจกต์ GXW2_Project.gxw เรียบร้อย');
+        }
+
+        function importProjectFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const data = JSON.parse(ev.target.result);
+                    if (Array.isArray(data.grid)) {
+                        if (isSimulating) stopSimulation();
+                        grid = data.grid;
+                        deviceComments = data.deviceComments || {};
+                        selectedCell = { r: 0, c: 0 };
+                        resetPlcMemory();
+                        markConverted();
+                        renderAll();
+                        showToast('เปิดไฟล์โปรเจกต์สำเร็จ');
+                    }
+                } catch (err) {
+                    showToast('ไฟล์โปรเจกต์ไม่ถูกต้อง');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        }
+
+        // Read numeric word value from K, D, T, or C
+        function readWordValue(operand) {
+            if (!operand) return 0;
+            if (operand.startsWith('K')) return parseInt(operand.slice(1)) || 0;
+            if (operand.startsWith('D')) return plc.D[parseInt(operand.slice(1))] || 0;
+            if (operand.startsWith('T')) return plc.T[parseInt(operand.slice(1))]?.current || 0;
+            if (operand.startsWith('C')) return plc.C[parseInt(operand.slice(1))]?.current || 0;
+            return 0;
+        }
+
+        function writeDataReg(dst, val) {
+            if (!dst || !dst.startsWith('D')) return;
+            const idx = parseInt(dst.slice(1));
+            if (idx >= 0 && idx < plc.D.length) {
+                const clamped = Math.max(-32768, Math.min(32767, Math.trunc(val)));
+                plc.D[idx] = clamped;
+            }
+        }
+
+        function evaluateCompare(cell) {
+            const v1 = readWordValue(cell.src1);
+            const v2 = readWordValue(cell.dst);
+            switch (cell.op) {
+                case '=': return v1 === v2;
+                case '>': return v1 > v2;
+                case '<': return v1 < v2;
+                case '>=': return v1 >= v2;
+                case '<=': return v1 <= v2;
+                case '<>': return v1 !== v2;
+                default: return false;
+            }
+        }
+
+        function getDeviceState(device) {
+            if (!device) return false;
+            if (device.startsWith('SM')) return !!plc.SM[device];
+            const prefix = device[0];
+            const numStr = device.slice(1);
+            if (prefix === 'X') {
+                const idx = ioLabelToIndex(numStr);
+                return idx >= 0 ? !!plc.X[idx] : false;
+            }
+            if (prefix === 'Y') {
+                const idx = ioLabelToIndex(numStr);
+                return idx >= 0 ? !!plc.Y[idx] : false;
+            }
+            const idx = parseInt(numStr);
+            if (prefix === 'M') return !!plc.M[idx];
+            if (prefix === 'T') return !!plc.T[idx]?.done;
+            if (prefix === 'C') return !!plc.C[idx]?.done;
+            return false;
+        }
+
+        function updateSpecialRelays() {
+            plc.SM.SM400 = true;
+            plc.SM.SM401 = false;
+            plc.SM.SM402 = (scanCount === 0);
+            plc.SM.SM409 = (scanCount % 2 === 0);
+            plc.SM.SM411 = (scanCount % 2 === 0);
+            plc.SM.SM412 = (Math.floor(scanCount / 5) % 2 === 0);
+        }
+
+        // PLC Scan Cycle Execution
+        function executeScanCycle() {
+            updateSpecialRelays();
+
+            const rows = grid.length;
+            const nodePower = Array.from({ length: rows }, () => Array(COLS + 1).fill(false));
+            const branchEnergized = Array.from({ length: rows }, () => Array(COLS).fill(false));
+
+            for (let r = 0; r < rows; r++) {
+                nodePower[r][0] = true;
+            }
+
+            // Track current scan bit states for LDP/LDF edge evaluation
+            const currentBitSnapshot = {};
+
+            for (let c = 0; c < COLS - 1; c++) {
+                for (let r = 0; r < rows; r++) {
+                    if (!nodePower[r][c]) continue;
+                    const cell = grid[r][c];
+                    let conducts = false;
+                    if (cell.type === 'HLINE') {
+                        conducts = true;
+                    } else if (cell.type === 'NO') {
+                        conducts = getDeviceState(cell.device);
+                    } else if (cell.type === 'NC') {
+                        conducts = !getDeviceState(cell.device);
+                    } else if (cell.type === 'LDP') {
+                        const cur = getDeviceState(cell.device);
+                        const prev = !!plc.prevBitState[cell.device];
+                        conducts = cur && !prev;
+                        currentBitSnapshot[cell.device] = cur;
+                    } else if (cell.type === 'LDF') {
+                        const cur = getDeviceState(cell.device);
+                        const prev = !!plc.prevBitState[cell.device];
+                        conducts = !cur && prev;
+                        currentBitSnapshot[cell.device] = cur;
+                    } else if (cell.type === 'CMP') {
+                        conducts = evaluateCompare(cell);
+                    }
+                    if (conducts) {
+                        nodePower[r][c + 1] = true;
+                    }
+                }
+
+                // Propagate power vertically across branchDown bridges
+                let changed = true;
+                while (changed) {
+                    changed = false;
+                    for (let r = 0; r < rows - 1; r++) {
+                        if (grid[r][c].branchDown) {
+                            if (nodePower[r][c + 1] && !nodePower[r + 1][c + 1]) {
+                                nodePower[r + 1][c + 1] = true;
+                                changed = true;
+                            } else if (nodePower[r + 1][c + 1] && !nodePower[r][c + 1]) {
+                                nodePower[r][c + 1] = true;
+                                changed = true;
+                            }
+                            if (nodePower[r][c + 1] || nodePower[r + 1][c + 1]) {
+                                branchEnergized[r][c] = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Record all used bit device states for next scan edge detection
+            grid.forEach(row => row.forEach(cell => {
+                if (cell.device && ['NO', 'NC', 'LDP', 'LDF'].includes(cell.type)) {
+                    plc.prevBitState[cell.device] = getDeviceState(cell.device);
+                }
+            }));
+
+            const activeOutY = Array(16).fill(false);
+            const activeOutM = Array(32).fill(false);
+
+            // Evaluate Output Column (Col 9)
+            for (let r = 0; r < rows; r++) {
+                const cell = grid[r][COLS - 1];
+                const rungPower = nodePower[r][COLS - 1];
+                const prevPower = !!plc.prevRungPower[r];
+                const risingEdge = rungPower && !prevPower;
+                const fallingEdge = !rungPower && prevPower;
+
+                if (!cell || !cell.type) {
+                    plc.prevRungPower[r] = rungPower;
+                    continue;
+                }
+
+                if (rungPower) nodePower[r][COLS] = true;
+
+                const dev = cell.device || '';
+                const prefix = dev[0];
+                const numStr = dev.slice(1);
+                const ioIdx = (prefix === 'X' || prefix === 'Y') ? ioLabelToIndex(numStr) : parseInt(numStr);
+
+                if (cell.type === 'OUT') {
+                    if (rungPower) {
+                        if (prefix === 'Y' && ioIdx >= 0) activeOutY[ioIdx] = true;
+                        if (prefix === 'M' && ioIdx >= 0) activeOutM[ioIdx] = true;
+                    }
+                } else if (cell.type === 'PLS') {
+                    if (prefix === 'Y' && ioIdx >= 0) activeOutY[ioIdx] = risingEdge;
+                    if (prefix === 'M' && ioIdx >= 0) activeOutM[ioIdx] = risingEdge;
+                } else if (cell.type === 'PLF') {
+                    if (prefix === 'Y' && ioIdx >= 0) activeOutY[ioIdx] = fallingEdge;
+                    if (prefix === 'M' && ioIdx >= 0) activeOutM[ioIdx] = fallingEdge;
+                } else if (cell.type === 'SET') {
+                    if (rungPower) {
+                        if (prefix === 'Y' && ioIdx >= 0) plc.Y[ioIdx] = true;
+                        if (prefix === 'M' && ioIdx >= 0) plc.M[ioIdx] = true;
+                    }
+                } else if (cell.type === 'RST') {
+                    if (rungPower) {
+                        if (prefix === 'Y' && ioIdx >= 0) plc.Y[ioIdx] = false;
+                        if (prefix === 'M' && ioIdx >= 0) plc.M[ioIdx] = false;
+                        if (prefix === 'T' && ioIdx >= 0) { plc.T[ioIdx].current = 0; plc.T[ioIdx].done = false; }
+                        if (prefix === 'C' && ioIdx >= 0) { plc.C[ioIdx].current = 0; plc.C[ioIdx].done = false; }
+                        if (prefix === 'D' && ioIdx >= 0) { plc.D[ioIdx] = 0; }
+                    }
+                } else if (cell.type === 'TMR') {
+                    const tmr = plc.T[ioIdx];
+                    if (tmr) {
+                        tmr.preset = cell.preset;
+                        if (rungPower) {
+                            tmr.active = true;
+                            if (tmr.current < tmr.preset) tmr.current++;
+                            if (tmr.current >= tmr.preset) tmr.done = true;
+                        } else {
+                            tmr.active = false;
+                            tmr.current = 0;
+                            tmr.done = false;
+                        }
+                    }
+                } else if (cell.type === 'CNT') {
+                    const cnt = plc.C[ioIdx];
+                    if (cnt) {
+                        cnt.preset = cell.preset;
+                        if (risingEdge) {
+                            if (cnt.current < cnt.preset) cnt.current++;
+                            if (cnt.current >= cnt.preset) cnt.done = true;
+                        }
+                    }
+                } else if (cell.type === 'MOV') {
+                    if (rungPower) writeDataReg(cell.dst, readWordValue(cell.src1));
+                } else if (cell.type === 'ADD') {
+                    if (risingEdge) writeDataReg(cell.dst, readWordValue(cell.src1) + readWordValue(cell.src2));
+                } else if (cell.type === 'SUB') {
+                    if (risingEdge) writeDataReg(cell.dst, readWordValue(cell.src1) - readWordValue(cell.src2));
+                } else if (cell.type === 'MUL') {
+                    if (risingEdge) writeDataReg(cell.dst, readWordValue(cell.src1) * readWordValue(cell.src2));
+                } else if (cell.type === 'DIV') {
+                    if (risingEdge) {
+                        const divisor = readWordValue(cell.src2);
+                        if (divisor !== 0) writeDataReg(cell.dst, Math.trunc(readWordValue(cell.src1) / divisor));
+                    }
+                } else if (cell.type === 'INC') {
+                    if (risingEdge) writeDataReg(dev, readWordValue(dev) + 1);
+                } else if (cell.type === 'DEC') {
+                    if (risingEdge) writeDataReg(dev, readWordValue(dev) - 1);
+                }
+
+                plc.prevRungPower[r] = rungPower;
+            }
+
+            // Update standard OUT / PLS / PLF coil states
+            for (let r = 0; r < rows; r++) {
+                const cell = grid[r][COLS - 1];
+                if (cell && ['OUT', 'PLS', 'PLF'].includes(cell.type)) {
+                    const prefix = cell.device[0];
+                    const numStr = cell.device.slice(1);
+                    if (prefix === 'Y') {
+                        const idx = ioLabelToIndex(numStr);
+                        if (idx >= 0) plc.Y[idx] = activeOutY[idx];
+                    } else if (prefix === 'M') {
+                        const idx = parseInt(numStr);
+                        if (idx >= 0) plc.M[idx] = activeOutM[idx];
+                    }
+                }
+            }
+
+            plc.cellPower = nodePower;
+            plc.branchPower = branchEnergized;
+            scanCount++;
+        }
+
+        // Convert + Start Simulation Mode
+        function startSimulation() {
+            if (isSimulating) return;
+            markConverted();
+            isSimulating = true;
+            resetPlcMemory();
+
+            document.body.classList.add('sim-mode');
+            document.getElementById('modeBadge').textContent = 'MONITOR / SIMULATE (F3)';
+            document.getElementById('modeBadge').className = 'px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-bold';
+            document.getElementById('btnStartSim').classList.add('hidden');
+            document.getElementById('btnConvertOnly').classList.add('hidden');
+            document.getElementById('btnStopSim').classList.remove('hidden');
+            document.getElementById('simBannerText').classList.remove('hidden');
+            document.getElementById('ledRun').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]';
+            document.getElementById('scanCycleText').textContent = 'RUN (100ms)';
+            document.getElementById('scanCycleText').className = 'text-[10px] font-mono text-emerald-400 font-bold';
+
+            document.querySelectorAll('#instructionToolbar button, #btnUndo, #btnCopy, #btnPaste, #btnInsertRow, #btnDeleteRow').forEach(b => b.disabled = true);
+
+            showToast('Convert สำเร็จ! เข้าสู่โหมดจำลอง PLC (RUN)');
+
+            executeScanCycle();
+            renderAll();
+            simInterval = setInterval(() => {
+                executeScanCycle();
+                renderAll();
+            }, 100);
+        }
+
+        // Stop Simulation and return to Write Mode (F2)
+        function stopSimulation() {
+            isSimulating = false;
+            clearInterval(simInterval);
+            resetPlcMemory();
+
+            document.body.classList.remove('sim-mode');
+            document.getElementById('modeBadge').textContent = 'WRITE MODE (F2)';
+            document.getElementById('modeBadge').className = 'px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold';
+            document.getElementById('btnStartSim').classList.remove('hidden');
+            document.getElementById('btnConvertOnly').classList.remove('hidden');
+            document.getElementById('btnStopSim').classList.add('hidden');
+            document.getElementById('simBannerText').classList.add('hidden');
+            document.getElementById('ledRun').className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+            document.getElementById('scanCycleText').textContent = 'STOP';
+            document.getElementById('scanCycleText').className = 'text-[10px] font-mono text-slate-400';
+
+            document.querySelectorAll('#instructionToolbar button, #btnUndo, #btnCopy, #btnPaste, #btnInsertRow, #btnDeleteRow').forEach(b => b.disabled = false);
+
+            renderAll();
+            showToast('กลับสู่โหมดแก้ไขโปรแกรม (Write Mode - F2)');
+        }
+
+        function toggleInputX(idx) {
+            if (!isSimulating) {
+                showToast('กดปุ่ม "Convert + Start Simulation" ก่อนเพื่อเปิด/ปิดสวิตช์');
+                return;
+            }
+            plc.X[idx] = !plc.X[idx];
+            renderIoPanel();
+        }
+
+        function switchMonitorTab(tab) {
+            const pIo = document.getElementById('panelIo');
+            const pBatch = document.getElementById('panelBatch');
+            const tIo = document.getElementById('tabIo');
+            const tBatch = document.getElementById('tabBatch');
+            if (tab === 'io') {
+                pIo.classList.remove('hidden');
+                pBatch.classList.add('hidden');
+                tIo.className = 'flex-1 py-1.5 text-center bg-white text-blue-800 border-r border-slate-400';
+                tBatch.className = 'flex-1 py-1.5 text-center text-slate-700 hover:bg-slate-100';
+            } else {
+                pIo.classList.add('hidden');
+                pBatch.classList.remove('hidden');
+                tBatch.className = 'flex-1 py-1.5 text-center bg-white text-blue-800';
+                tIo.className = 'flex-1 py-1.5 text-center text-slate-700 hover:bg-slate-100 border-r border-slate-400';
+            }
+        }
+
+        function applyDeviceModify() {
+            if (!isSimulating) {
+                showToast('ต้องอยู่ในโหมด Simulation ก่อนจึงจะแก้ค่าตัวแปรได้');
+                return;
+            }
+            const dev = document.getElementById('modifyDevInput').value.trim().toUpperCase();
+            const valRaw = document.getElementById('modifyValInput').value.trim();
+            const numVal = parseInt(valRaw) || 0;
+            const boolVal = (valRaw === '1' || valRaw.toUpperCase() === 'ON' || valRaw.toUpperCase() === 'TRUE');
+
+            if (dev.startsWith('X')) {
+                const idx = ioLabelToIndex(dev.slice(1));
+                if (idx >= 0) plc.X[idx] = boolVal;
+            } else if (dev.startsWith('Y')) {
+                const idx = ioLabelToIndex(dev.slice(1));
+                if (idx >= 0) plc.Y[idx] = boolVal;
+            } else if (dev.startsWith('M')) {
+                const idx = parseInt(dev.slice(1));
+                if (idx >= 0 && idx < plc.M.length) plc.M[idx] = boolVal;
+            } else if (dev.startsWith('D')) {
+                writeDataReg(dev, numVal);
+            } else if (dev.startsWith('T')) {
+                const idx = parseInt(dev.slice(1));
+                if (plc.T[idx]) { plc.T[idx].current = numVal; plc.T[idx].done = numVal >= plc.T[idx].preset; }
+            } else if (dev.startsWith('C')) {
+                const idx = parseInt(dev.slice(1));
+                if (plc.C[idx]) { plc.C[idx].current = numVal; plc.C[idx].done = numVal >= plc.C[idx].preset; }
+            }
+            renderAll();
+            showToast(`อัปเดตค่า ${dev} เรียบร้อยแล้ว`);
+        }
+
+        // Render SVG Graphic for each Ladder Cell
+        function renderCellSVG(r, c) {
+            const cell = grid[r][c];
+            const leftOn = isSimulating && plc.cellPower[r]?.[c];
+            const rightOn = isSimulating && plc.cellPower[r]?.[c + 1];
+            const branchOn = isSimulating && plc.branchPower[r]?.[c];
+
+            const strokeLeft = leftOn ? '#0066ff' : '#1e293b';
+            const strokeRight = rightOn ? '#0066ff' : '#1e293b';
+            const strokeBranch = branchOn ? '#0066ff' : '#1e293b';
+            const wLeft = leftOn ? 2.6 : 1.5;
+            const wRight = rightOn ? 2.6 : 1.5;
+
+            let svgContent = '';
+
+            if (cell.branchDown) {
+                svgContent += `<line x1="98%" y1="32" x2="98%" y2="68" stroke="${strokeBranch}" stroke-width="${branchOn ? 2.6 : 1.5}" />`;
+            }
+            if (r > 0 && grid[r - 1][c].branchDown) {
+                const upperBranchOn = isSimulating && plc.branchPower[r - 1]?.[c];
+                svgContent += `<line x1="98%" y1="0" x2="98%" y2="32" stroke="${upperBranchOn ? '#0066ff' : '#1e293b'}" stroke-width="${upperBranchOn ? 2.6 : 1.5}" />`;
+            }
+
+            if (!cell.type) {
+                return `<svg class="w-full h-full overflow-visible">${svgContent}</svg>`;
+            }
+
+            const commentText = (showComments && cell.device && deviceComments[cell.device]) ? deviceComments[cell.device] : '';
+            const commentSvg = commentText
+                ? `<text x="50%" y="62" text-anchor="middle" class="text-[8.5px] font-medium" fill="#047857">${commentText}</text>`
+                : '';
+
+            if (cell.type === 'HLINE') {
+                svgContent += `<line x1="0" y1="32" x2="100%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />`;
+            } else if (cell.type === 'NO' || cell.type === 'LDP' || cell.type === 'LDF') {
+                const activeBadge = (isSimulating && getDeviceState(cell.device))
+                    ? `<rect x="30%" y="20" width="40%" height="24" rx="2" fill="rgba(0,102,255,0.18)" />` : '';
+                const labelColor = cell.device.startsWith('SM') ? '#0369a1' : '#0f172a';
+                const pulseSymbol = cell.type === 'LDP'
+                    ? `<text x="50%" y="36" text-anchor="middle" class="mono font-bold text-[12px]" fill="#0f766e">↑</text>`
+                    : (cell.type === 'LDF' ? `<text x="50%" y="36" text-anchor="middle" class="mono font-bold text-[12px]" fill="#0f766e">↓</text>` : '');
+                svgContent += `
+                    ${activeBadge}
+                    <text x="50%" y="13" text-anchor="middle" class="mono font-bold text-[10px]" fill="${labelColor}">${cell.device}</text>
+                    <line x1="0" y1="32" x2="38%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <line x1="38%" y1="20" x2="38%" y2="44" stroke="${strokeLeft}" stroke-width="2" />
+                    ${pulseSymbol}
+                    <line x1="62%" y1="20" x2="62%" y2="44" stroke="${strokeRight}" stroke-width="2" />
+                    <line x1="62%" y1="32" x2="100%" y2="32" stroke="${strokeRight}" stroke-width="${wRight}" />
+                    ${commentSvg}
+                `;
+            } else if (cell.type === 'NC') {
+                const activeBadge = (isSimulating && !getDeviceState(cell.device))
+                    ? `<rect x="30%" y="20" width="40%" height="24" rx="2" fill="rgba(0,102,255,0.18)" />` : '';
+                svgContent += `
+                    ${activeBadge}
+                    <text x="50%" y="13" text-anchor="middle" class="mono font-bold text-[10px]" fill="#0f172a">${cell.device}</text>
+                    <line x1="0" y1="32" x2="38%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <line x1="38%" y1="20" x2="38%" y2="44" stroke="${strokeLeft}" stroke-width="2" />
+                    <line x1="62%" y1="20" x2="62%" y2="44" stroke="${strokeRight}" stroke-width="2" />
+                    <line x1="33%" y1="43" x2="67%" y2="21" stroke="${strokeLeft}" stroke-width="1.6" />
+                    <line x1="62%" y1="32" x2="100%" y2="32" stroke="${strokeRight}" stroke-width="${wRight}" />
+                    ${commentSvg}
+                `;
+            } else if (cell.type === 'CMP') {
+                const cmpTrue = isSimulating && leftOn && evaluateCompare(cell);
+                svgContent += `
+                    <line x1="0" y1="32" x2="6%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <rect x="6%" y="15" width="88%" height="34" rx="3" fill="${cmpTrue ? '#dbeafe' : '#ecfeff'}" stroke="${cmpTrue ? '#0066ff' : '#0891b2'}" stroke-width="1.5" />
+                    <text x="50%" y="29" text-anchor="middle" class="mono font-bold text-[9.5px]" fill="#155e75">${cell.op} ${cell.src1}</text>
+                    <text x="50%" y="42" text-anchor="middle" class="mono font-bold text-[9.5px]" fill="#0f172a">${cell.dst}</text>
+                    <line x1="94%" y1="32" x2="100%" y2="32" stroke="${strokeRight}" stroke-width="${wRight}" />
+                `;
+            } else if (cell.type === 'OUT' || cell.type === 'PLS' || cell.type === 'PLF') {
+                const devOn = isSimulating && getDeviceState(cell.device);
+                const coilFill = devOn ? 'rgba(0, 102, 255, 0.22)' : 'none';
+                const innerTag = cell.type === 'OUT' ? '' : `<text x="50%" y="36" text-anchor="middle" class="mono font-bold text-[9px]" fill="#0369a1">${cell.type}</text>`;
+                svgContent += `
+                    <text x="50%" y="13" text-anchor="middle" class="mono font-bold text-[11px]" fill="#1e3a8a">${cell.device}</text>
+                    <line x1="0" y1="32" x2="24%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <rect x="24%" y="20" width="52%" height="24" rx="10" fill="${coilFill}" stroke="none" />
+                    <path d="M 34 20 Q 24 32 34 44" fill="none" stroke="${devOn ? '#0066ff' : '#1e293b'}" stroke-width="2" />
+                    ${innerTag}
+                    <path d="M 70 20 Q 80 32 70 44" fill="none" stroke="${devOn ? '#0066ff' : '#1e293b'}" stroke-width="2" />
+                    <line x1="76%" y1="32" x2="100%" y2="32" stroke="${devOn ? '#0066ff' : '#1e293b'}" stroke-width="${devOn ? 2.5 : 1.5}" />
+                    ${commentSvg}
+                `;
+            } else if (cell.type === 'SET' || cell.type === 'RST') {
+                const badgeColor = cell.type === 'SET' ? '#065f46' : '#9f1239';
+                svgContent += `
+                    <line x1="0" y1="32" x2="12%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <rect x="12%" y="17" width="76%" height="30" rx="3" fill="${leftOn ? '#dbeafe' : '#f8fafc'}" stroke="${leftOn ? '#0066ff' : '#475569'}" stroke-width="1.5" />
+                    <text x="50%" y="29" text-anchor="middle" class="mono font-bold text-[10px]" fill="${badgeColor}">${cell.type}</text>
+                    <text x="50%" y="42" text-anchor="middle" class="mono font-bold text-[10px]" fill="#0f172a">${cell.device}</text>
+                    <line x1="88%" y1="32" x2="100%" y2="32" stroke="${leftOn ? '#0066ff' : '#1e293b'}" stroke-width="1.5" />
+                    ${commentSvg}
+                `;
+            } else if (cell.type === 'TMR' || cell.type === 'CNT') {
+                const idx = parseInt(cell.device.slice(1));
+                const obj = cell.type === 'TMR' ? plc.T[idx] : plc.C[idx];
+                const curText = isSimulating ? ` [${obj.current}]` : '';
+                svgContent += `
+                    <line x1="0" y1="32" x2="8%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <rect x="8%" y="14" width="84%" height="36" rx="3" fill="${obj?.done && isSimulating ? '#dbeafe' : '#faf5ff'}" stroke="${leftOn ? '#0066ff' : '#6b21a8'}" stroke-width="1.5" />
+                    <text x="50%" y="28" text-anchor="middle" class="mono font-bold text-[10px]" fill="#581c87">${cell.type} ${cell.device}</text>
+                    <text x="50%" y="42" text-anchor="middle" class="mono font-semibold text-[9.5px]" fill="#0f172a">K${cell.preset}${curText}</text>
+                    <line x1="92%" y1="32" x2="100%" y2="32" stroke="${obj?.done && isSimulating ? '#0066ff' : '#1e293b'}" stroke-width="1.5" />
+                    ${commentSvg}
+                `;
+            } else if (['MOV', 'ADD', 'SUB', 'MUL', 'DIV', 'INC', 'DEC'].includes(cell.type)) {
+                let line1 = cell.type;
+                let line2 = '';
+                if (cell.type === 'MOV') {
+                    line1 = `MOV ${cell.src1}`;
+                    line2 = `→ ${cell.dst}`;
+                } else if (['ADD', 'SUB', 'MUL', 'DIV'].includes(cell.type)) {
+                    line1 = `${cell.type} ${cell.src1} ${cell.src2}`;
+                    line2 = `→ ${cell.dst}`;
+                } else {
+                    line1 = `${cell.type} ${cell.device}`;
+                    line2 = isSimulating ? `[${readWordValue(cell.device)}]` : 'Pulse';
+                }
+                svgContent += `
+                    <line x1="0" y1="32" x2="6%" y2="32" stroke="${strokeLeft}" stroke-width="${wLeft}" />
+                    <rect x="6%" y="13" width="88%" height="38" rx="3" fill="${leftOn ? '#dbeafe' : '#eef2ff'}" stroke="${leftOn ? '#0066ff' : '#4338ca'}" stroke-width="1.5" />
+                    <text x="50%" y="28" text-anchor="middle" class="mono font-bold text-[9px]" fill="#312e81">${line1}</text>
+                    <text x="50%" y="42" text-anchor="middle" class="mono font-bold text-[9.5px]" fill="#0f172a">${line2}</text>
+                    <line x1="94%" y1="32" x2="100%" y2="32" stroke="${leftOn ? '#0066ff' : '#1e293b'}" stroke-width="1.5" />
+                `;
+            }
+
+            return `<svg class="w-full h-full overflow-visible">${svgContent}</svg>`;
+        }
+
+        function renderLadder() {
+            const board = document.getElementById('ladderBoard');
+            if (!board) return;
+            board.innerHTML = '';
+
+            grid.forEach((row, r) => {
+                const rowEl = document.createElement('div');
+                rowEl.className = 'ladder-grid';
+
+                const railEl = document.createElement('div');
+                railEl.className = 'h-[68px] bg-slate-50 border-r-[3px] border-slate-800 flex items-center justify-center mono text-[10px] text-slate-500 font-semibold';
+                if (isSimulating) {
+                    railEl.style.borderRightColor = '#0066ff';
+                }
+                railEl.textContent = (r * 10).toString().padStart(3, '0');
+                rowEl.appendChild(railEl);
+
+                row.forEach((cell, c) => {
+                    const cellEl = document.createElement('div');
+                    const isSelected = selectedCell.r === r && selectedCell.c === c;
+                    cellEl.className = `ladder-cell ${isSelected ? 'selected' : ''} ${c === COLS - 1 ? 'border-r-[3px] border-r-slate-800 bg-slate-50/40' : ''}`;
+                    cellEl.innerHTML = renderCellSVG(r, c);
+
+                    cellEl.onclick = () => selectCell(r, c);
+                    cellEl.ondblclick = () => {
+                        selectCell(r, c);
+                        if (isSimulating) {
+                            forceToggleSelectedDevice();
+                        } else if (c < COLS) {
+                            openInstructionModal(cell.type);
+                        }
+                    };
+                    rowEl.appendChild(cellEl);
+                });
+
+                board.appendChild(rowEl);
+            });
+        }
+
+        function renderIoPanel() {
+            // Input Switches X0 - X17 (Octal)
+            const xContainer = document.getElementById('inputSwitches');
+            xContainer.innerHTML = '';
+            plc.X.forEach((state, idx) => {
+                const label = `X${IO_LABELS[idx]}`;
+                const btn = document.createElement('button');
+                btn.onclick = () => toggleInputX(idx);
+                btn.title = deviceComments[label] || label;
+                btn.className = `py-1 px-1 rounded border font-mono text-[10px] font-bold flex flex-col items-center transition ${
+                    state
+                        ? 'bg-emerald-500 text-white border-emerald-700 shadow-inner'
+                        : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                }`;
+                btn.innerHTML = `<span>${label}</span><span class="text-[8.5px] font-normal">${state ? 'ON' : 'OFF'}</span>`;
+                xContainer.appendChild(btn);
+            });
+
+            // Output Lamps Y0 - Y17 (Octal)
+            const yContainer = document.getElementById('outputLamps');
+            yContainer.innerHTML = '';
+            plc.Y.forEach((state, idx) => {
+                const label = `Y${IO_LABELS[idx]}`;
+                const lamp = document.createElement('div');
+                lamp.title = deviceComments[label] || label;
+                lamp.className = `py-1 px-1 rounded border font-mono text-[10px] font-bold flex flex-col items-center transition ${
+                    state
+                        ? 'bg-amber-400 text-slate-950 border-amber-600 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
+                        : 'bg-slate-100 text-slate-400 border-slate-200'
+                }`;
+                lamp.innerHTML = `<span>${label}</span><span class="text-[8.5px]">${state ? '● ON' : '○ OFF'}</span>`;
+                yContainer.appendChild(lamp);
+            });
+
+            // Active M / T / C Summary
+            const summaryEl = document.getElementById('activeDeviceSummary');
+            const usedDevices = new Set();
+            grid.forEach(row => row.forEach(cell => {
+                if (cell.device && ['M', 'T', 'C'].includes(cell.device[0])) {
+                    usedDevices.add(cell.device);
+                }
+            }));
+
+            if (usedDevices.size === 0) {
+                summaryEl.innerHTML = `<div class="text-slate-400 text-[10px] italic">ยังไม่มีอุปกรณ์ M / T / C ในวงจร</div>`;
+            } else {
+                summaryEl.innerHTML = '';
+                Array.from(usedDevices).sort().forEach(dev => {
+                    const prefix = dev[0];
+                    const idx = parseInt(dev.slice(1));
+                    let statusHtml = '';
+                    if (prefix === 'M') {
+                        const on = plc.M[idx];
+                        statusHtml = `<span class="px-1.5 py-0.5 rounded text-[10px] ${on ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}">${on ? 'ON' : 'OFF'}</span>`;
+                    } else if (prefix === 'T') {
+                        const t = plc.T[idx];
+                        statusHtml = `<span class="text-[10px] ${t.done ? 'text-blue-600 font-bold' : 'text-slate-600'}">PV:${t.current} / K${t.preset} (${t.done ? 'UP' : 'RUN'})</span>`;
+                    } else if (prefix === 'C') {
+                        const c = plc.C[idx];
+                        statusHtml = `<span class="text-[10px] ${c.done ? 'text-blue-600 font-bold' : 'text-slate-600'}">CV:${c.current} / K${c.preset} (${c.done ? 'UP' : 'CNT'})</span>`;
+                    }
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between px-2 py-1 bg-slate-50 rounded border border-slate-200';
+                    row.innerHTML = `<span class="font-bold text-slate-800">${dev} <span class="font-sans font-normal text-emerald-700 text-[9px]">${deviceComments[dev] || ''}</span></span>${statusHtml}`;
+                    summaryEl.appendChild(row);
+                });
+            }
+
+            // Batch Tab: M0-M15
+            const mEl = document.getElementById('mRelayMonitor');
+            mEl.innerHTML = '';
+            for (let i = 0; i < 16; i++) {
+                const on = plc.M[i];
+                const cell = document.createElement('div');
+                cell.onclick = () => { if (isSimulating) { plc.M[i] = !plc.M[i]; renderAll(); } };
+                cell.className = `px-1.5 py-1 rounded border text-center cursor-pointer ${
+                    on ? 'bg-blue-600 text-white border-blue-700 font-bold' : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`;
+                cell.textContent = `M${i}`;
+                mEl.appendChild(cell);
+            }
+
+            // Batch Tab: SM
+            const smEl = document.getElementById('smMonitor');
+            smEl.innerHTML = '';
+            SM_DEFINITIONS.forEach(sm => {
+                const isOn = !!plc.SM[sm.code];
+                const item = document.createElement('div');
+                item.className = `px-1.5 py-1 rounded border flex items-center justify-between ${
+                    isOn ? 'bg-sky-100 border-sky-400 text-sky-900 font-bold' : 'bg-slate-50 border-slate-200 text-slate-500'
+                }`;
+                item.title = sm.desc;
+                item.innerHTML = `<span>${sm.code}</span><span class="text-[9px]">${isOn ? 'ON' : 'OFF'}</span>`;
+                smEl.appendChild(item);
+            });
+
+            // Batch Tab: D0-D15
+            const dEl = document.getElementById('dataRegisterMonitor');
+            dEl.innerHTML = '';
+            plc.D.forEach((val, idx) => {
+                const isNonZero = val !== 0;
+                const item = document.createElement('div');
+                item.className = `px-1.5 py-1 rounded border flex items-center justify-between ${
+                    isNonZero ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold' : 'bg-slate-50 border-slate-200 text-slate-600'
+                }`;
+                item.innerHTML = `<span>D${idx}</span><span>${val}</span>`;
+                dEl.appendChild(item);
+            });
+        }
+
+        function renderAll() {
+            renderLadder();
+            renderIoPanel();
+        }
+
+        // Sample 1: Self-Holding Circuit
+        function loadSelfHoldingSample() {
+            if (isSimulating) stopSimulation();
+            initEmptyGrid(6);
+            deviceComments = { X0: 'START_PB', X1: 'STOP_PB', M0: 'RUN_RLY', Y0: 'MAIN_OUT' };
+            grid[0][0] = { type: 'NO', device: 'X0', preset: 0, branchDown: true };
+            grid[0][1] = { type: 'NC', device: 'X1', preset: 0, branchDown: false };
+            for (let c = 2; c < 9; c++) grid[0][c].type = 'HLINE';
+            grid[0][9] = { type: 'OUT', device: 'M0', preset: 0, branchDown: false };
+
+            grid[1][0] = { type: 'NO', device: 'M0', preset: 0, branchDown: false };
+
+            grid[2][0] = { type: 'NO', device: 'M0', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[2][c].type = 'HLINE';
+            grid[2][9] = { type: 'OUT', device: 'Y0', preset: 0, branchDown: false };
+
+            markConverted();
+            renderAll();
+            showToast('โหลดตัวอย่างวงจร Self-Holding แล้ว (กด Convert + Start Simulation เพื่อรัน)');
+        }
+
+        // Sample 2: Timer T0 + Counter C0
+        function loadTimerCounterSample() {
+            if (isSimulating) stopSimulation();
+            initEmptyGrid(6);
+            deviceComments = { X0: 'RUN_SW', T0: 'DELAY_3S', C0: 'COUNT_3', Y0: 'LAMP_T0', Y1: 'LAMP_C0' };
+
+            grid[0][0] = { type: 'NO', device: 'X0', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[0][c].type = 'HLINE';
+            grid[0][9] = { type: 'TMR', device: 'T0', preset: 30, branchDown: false };
+
+            grid[1][0] = { type: 'NO', device: 'T0', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[1][c].type = 'HLINE';
+            grid[1][9] = { type: 'OUT', device: 'Y0', preset: 0, branchDown: false };
+
+            grid[2][0] = { type: 'LDP', device: 'X1', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[2][c].type = 'HLINE';
+            grid[2][9] = { type: 'CNT', device: 'C0', preset: 3, branchDown: false };
+
+            grid[3][0] = { type: 'NO', device: 'C0', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[3][c].type = 'HLINE';
+            grid[3][9] = { type: 'OUT', device: 'Y1', preset: 0, branchDown: false };
+
+            grid[4][0] = { type: 'NO', device: 'X2', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[4][c].type = 'HLINE';
+            grid[4][9] = { type: 'RST', device: 'C0', preset: 0, branchDown: false };
+
+            markConverted();
+            renderAll();
+            showToast('โหลดตัวอย่าง Timer T0 + Counter C0 เรียบร้อยแล้ว');
+        }
+
+        // Sample 3: SM402 + Math ADD + Compare
+        function loadMathCompareSample() {
+            if (isSimulating) stopSimulation();
+            initEmptyGrid(6);
+            deviceComments = { SM402: '1ST_SCAN', X0: 'ADD_PULSE', X1: 'CLR_DATA', Y0: 'EQUAL_3' };
+
+            grid[0][0] = { type: 'NO', device: 'SM402', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[0][c].type = 'HLINE';
+            grid[0][9] = { type: 'MOV', src1: 'K0', dst: 'D0', branchDown: false };
+
+            grid[1][0] = { type: 'NO', device: 'X0', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[1][c].type = 'HLINE';
+            grid[1][9] = { type: 'ADD', src1: 'D0', src2: 'K1', dst: 'D0', branchDown: false };
+
+            grid[2][0] = { type: 'CMP', op: '=', src1: 'D0', dst: 'K3', branchDown: false };
+            for (let c = 1; c < 9; c++) grid[2][c].type = 'HLINE';
+            grid[2][9] = { type: 'OUT', device: 'Y0', preset: 0, branchDown: false };
+
+            grid[3][0] = { type: 'NO', device: 'X1', preset: 0, branchDown: false };
+            for (let c = 1; c < 9; c++) grid[3][c].type = 'HLINE';
+            grid[3][9] = { type: 'RST', device: 'D0', preset: 0, branchDown: false };
+
+            markConverted();
+            renderAll();
+            showToast('โหลดตัวอย่าง SM402 + ADD + Compare [= D0 K3] แล้ว');
+        }
+
+        // Keyboard Shortcuts matching GX Works2
+        document.addEventListener('keydown', (e) => {
+            const modalOpen = !document.getElementById('instructionModal').classList.contains('hidden');
+            const commentOpen = !document.getElementById('commentModal').classList.contains('hidden');
+
+            if (modalOpen) {
+                if (e.key === 'Enter') { e.preventDefault(); saveModalInstruction(); }
+                if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+                return;
+            }
+            if (commentOpen) {
+                if (e.key === 'Enter') { e.preventDefault(); saveDeviceComment(); }
+                if (e.key === 'Escape') { e.preventDefault(); closeCommentModal(); }
+                return;
+            }
+
+            if (e.key === 'F4') {
+                e.preventDefault();
+                if (e.ctrlKey) startSimulation();
+                else convertLadder();
+                return;
+            }
+            if (e.key === 'F2') {
+                e.preventDefault();
+                if (isSimulating) stopSimulation();
+                return;
+            }
+            if (e.shiftKey && e.key === 'Enter' && isSimulating) {
+                e.preventDefault();
+                forceToggleSelectedDevice();
+                return;
+            }
+
+            // Grid navigation
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                selectCell(selectedCell.r, Math.min(COLS - 1, selectedCell.c + 1));
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                selectCell(selectedCell.r, Math.max(0, selectedCell.c - 1));
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                selectCell(Math.min(grid.length - 1, selectedCell.r + 1), selectedCell.c);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                selectCell(Math.max(0, selectedCell.r - 1), selectedCell.c);
+            }
+
+            if (isSimulating) return;
+
+            if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoAction(); }
+            else if (e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); copyCell(); }
+            else if (e.ctrlKey && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteCell(); }
+            else if (e.shiftKey && e.key === 'F5') { e.preventDefault(); placeElement('LDP'); }
+            else if (e.shiftKey && e.key === 'F6') { e.preventDefault(); placeElement('LDF'); }
+            else if (e.ctrlKey && e.key === 'F5') { e.preventDefault(); toggleCommentDisplay(); }
+            else if (e.key === 'F5') { e.preventDefault(); placeElement('NO'); }
+            else if (e.key === 'F6') { e.preventDefault(); placeElement('NC'); }
+            else if (e.key === 'F7') { e.preventDefault(); placeElement('OUT'); }
+            else if (e.key === 'F8') { e.preventDefault(); placeElement('TMR'); }
+            else if (e.key === 'F9') {
+                e.preventDefault();
+                if (e.ctrlKey) toggleBranchDown();
+                else placeElement('HLINE');
+            }
+            else if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                deleteSelected();
+            }
+        });
+
+        window.onload = () => {
+            initEmptyGrid(INITIAL_ROWS);
+        };
+    </script>
+</body>
+</html>
